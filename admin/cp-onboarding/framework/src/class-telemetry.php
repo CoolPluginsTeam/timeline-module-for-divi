@@ -1,6 +1,5 @@
 <?php
-
-// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound 
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals -- Framework telemetry uses plugin-prefixed dynamic hooks from config.
 /**
  * Aggregated, anonymous, on-site telemetry counters.
  *

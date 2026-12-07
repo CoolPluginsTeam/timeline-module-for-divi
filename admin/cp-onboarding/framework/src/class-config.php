@@ -311,4 +311,28 @@ final class Config {
 
 		return $visible;
 	}
+
+	/**
+	 * Resolve which method tab should be active on first paint.
+	 *
+	 * Honors a `method` query arg (e.g. from an addon "Check Setup Guide" link)
+	 * when it matches a visible method; otherwise falls back to the first method.
+	 *
+	 * @param array $visible_methods Output of visible_methods().
+	 * @return string Method key, or empty string when no methods are visible.
+	 */
+	public function default_method_key( array $visible_methods ) {
+		if ( empty( $visible_methods ) ) {
+			return '';
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display-only tab selection.
+		$requested = isset( $_GET['method'] ) ? sanitize_key( wp_unslash( $_GET['method'] ) ) : '';
+
+		if ( '' !== $requested && isset( $visible_methods[ $requested ] ) ) {
+			return $requested;
+		}
+
+		return (string) key( $visible_methods );
+	}
 }

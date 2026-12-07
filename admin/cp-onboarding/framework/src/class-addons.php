@@ -1,6 +1,5 @@
 <?php
-
-// phpcs:disable WordPress.WP.I18n.TextDomainMismatch  
+// phpcs:disable WordPress.WP.I18n.TextDomainMismatch -- Framework strings use the plugin text domain from config at runtime.
 /**
  * Cross-sell addon resolution.
  *
@@ -48,6 +47,7 @@ final class Addons {
 		}
 
 		$resolved = array();
+		$td       = $config->text_domain();
 
 		foreach ( $addons as $addon ) {
 			if ( empty( $addon['slug'] ) ) {
@@ -56,7 +56,7 @@ final class Addons {
 
 			// Optional gating: hide the addon when `show` is false/0 or the
 			// `condition` callable returns false. `show` lets a plugin hide a
-			// card without removing it from config (case 3: "hide this section").
+			// card without removing it from config.
 			if ( isset( $addon['show'] ) && ! filter_var( $addon['show'], FILTER_VALIDATE_BOOLEAN ) ) {
 				continue;
 			}
@@ -65,24 +65,16 @@ final class Addons {
 				continue;
 			}
 
-			// Card type: 'free' (default) installs/activates a free plugin;
-			// 'pro' promotes a paid plugin with an external upgrade link only.
+			// Card type: 'pro' promotes a paid plugin with an external upgrade/activate link;
+			// 'free' activates an already-installed companion plugin via AJAX.
 			$type = ( isset( $addon['type'] ) && 'pro' === strtolower( (string) $addon['type'] ) ) ? 'pro' : 'free';
 
-			$state  = self::state_for( $addon['slug'] );
-			$method = self::normalize_method( isset( $addon['install_method'] ) ? $addon['install_method'] : '' );
-			$title  = isset( $addon['title'] ) ? $addon['title'] : '';
+			$state = self::state_for( $addon['slug'], $td );
+			$title = isset( $addon['title'] ) ? $addon['title'] : '';
 
-			// WordPress plugin-search method: build the native search URL once here.
-			$search_url = '';
-			if ( 'free' === $type && 'default' === $method ) {
-				$term       = ! empty( $addon['search'] ) ? $addon['search'] : $title;
-				$search_url = self::search_url( $term );
-			}
-
-			// Pro cards never install: their button is the external upgrade link.
+			// Pro cards use the configured upgrade/activate link directly.
 			$label = 'pro' === $type
-				? ( isset( $addon['upgrade_label'] ) ? $addon['upgrade_label'] : __( 'Upgrade to Pro', 'timeline-module-for-divi' ) )
+				? ( isset( $addon['upgrade_label'] ) ? $addon['upgrade_label'] : __( 'Upgrade to Pro', $td ) )
 				: $state['label'];
 
 			$resolved[] = array(
@@ -92,8 +84,7 @@ final class Addons {
 				'icon'           => isset( $addon['icon'] ) ? $addon['icon'] : '',
 				'learn_more'     => isset( $addon['learn_more'] ) ? $addon['learn_more'] : '',
 				'setup_url'      => isset( $addon['setup_url'] ) ? $addon['setup_url'] : '',
-				'install_method' => $method,
-				'search_url'     => $search_url,
+				'install_method' => 'manually',
 				'state'          => 'pro' === $type ? 'promo' : $state['state'],
 				'label'          => $label,
 				'nonce'          => wp_create_nonce( $config->option( 'install' ) ),
@@ -108,44 +99,13 @@ final class Addons {
 	}
 
 	/**
-	 * Normalize a configured install_method to a canonical value.
-	 *
-	 * - 'manually' (custom AJAX inline install): 'manually', 'maually', 'manual', 'ajax'.
-	 * - 'default' (WordPress plugin-search page): 'default', 'wp_search', 'search'.
-	 * - Anything else (including empty) falls back to 'manually'.
-	 *
-	 * @param string $method Raw method from config.
-	 * @return string 'manually'|'default'
-	 */
-	private static function normalize_method( $method ) {
-		$method = strtolower( trim( (string) $method ) );
-
-		if ( in_array( $method, array( 'default', 'wp_search', 'search' ), true ) ) {
-			return 'default';
-		}
-
-		return 'manually';
-	}
-
-	/**
-	 * Build the WordPress plugin-install search URL for a term.
-	 *
-	 * @param string $term Search term (e.g. a plugin name).
-	 * @return string
-	 */
-	public static function search_url( $term ) {
-		$search = rawurlencode( '"' . $term . '" coolplugins' );
-
-		return admin_url( 'plugin-install.php?s=' . $search . '&tab=search&type=term' );
-	}
-
-	/**
-	 * Determine install/activate state for a plugin slug.
+	 * Determine activate state for an already-installed companion slug.
 	 *
 	 * @param string $slug Plugin folder slug.
+	 * @param string $td   Plugin text domain.
 	 * @return array{state:string,label:string}
 	 */
-	private static function state_for( $slug ) {
+	private static function state_for( $slug, $td ) {
 		$main_file = $slug . '/' . $slug . '.php';
 		$is_active = is_plugin_active( $main_file );
 		$installed = $is_active;
@@ -161,12 +121,12 @@ final class Addons {
 		}
 
 		if ( $is_active ) {
-			return array( 'state' => 'activated', 'label' => __( 'Activated', 'timeline-module-for-divi' ) );
+			return array( 'state' => 'activated', 'label' => __( 'Activated', $td ) );
 		}
 		if ( $installed ) {
-			return array( 'state' => 'activate', 'label' => __( 'Activate', 'timeline-module-for-divi' ) );
+			return array( 'state' => 'activate', 'label' => __( 'Activate', $td ) );
 		}
-		return array( 'state' => 'install', 'label' => __( 'Install Free', 'timeline-module-for-divi' ) );
+		return array( 'state' => 'activate', 'label' => __( 'Activate', $td ) );
 	}
 
 	/**

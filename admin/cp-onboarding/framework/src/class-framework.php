@@ -1,6 +1,5 @@
 <?php
-
-// phpcs:disable WordPress.WP.I18n.TextDomainMismatch ,WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound
+// phpcs:disable WordPress.WP.I18n.TextDomainMismatch,WordPress.NamingConventions.PrefixAllGlobals -- Framework uses runtime text domains and plugin-prefixed dynamic hooks.
 /**
  * Onboarding framework — admin page, assets, AJAX.
  *
@@ -59,10 +58,8 @@ final class Framework {
 			array( $this, 'ajax_prepare' )
 		);
 
-		add_action(
-			'wp_ajax_' . $this->config->ajax_action( 'install' ),
-			array( $this, 'ajax_install' )
-		);
+		// No built-in WP.org install: standalone plugin only activates an already-
+		// installed Pro companion via a plugin-specific AJAX handler if configured.
 
 		if ( $this->telemetry ) {
 			add_action(
@@ -94,10 +91,11 @@ final class Framework {
 		}
 
 		// Surface the page under the plugin's main menu when configured; fall back
-		// to an orphan (URL-accessible) page when no parent slug is provided.
+		// to options.php (hidden, URL-accessible) when no parent slug is provided.
+		// Never pass null — PHP 8.1+ deprecates null in wp_normalize_path()/wp_is_stream().
 		$parent = $this->config->parent_slug();
-		if ( '' === $parent ) {
-			$parent = null;
+		if ( ! is_string( $parent ) || '' === $parent ) {
+			$parent = 'options.php';
 		}
 
 		$hook = add_submenu_page(
@@ -155,6 +153,8 @@ final class Framework {
 		$title = $menu_title;
 	}
 
+
+
 	/**
 	 * Enqueue CSS/JS only on this plugin's onboarding screen.
 	 *
@@ -172,11 +172,14 @@ final class Framework {
 			return;
 		}
 
-		$base = $this->config->plugin_url() . 'admin/cp-onboarding/framework/assets/';
-		$ver  = $this->config->version();
+		$base     = $this->config->plugin_url() . 'admin/cp-onboarding/framework/assets/';
+		$js_path  = dirname( __DIR__ ) . '/assets/onboarding.js';
+		$css_path = dirname( __DIR__ ) . '/assets/onboarding.css';
+		$js_ver   = file_exists( $js_path ) ? $this->config->version() . '.' . (string) filemtime( $js_path ) : $this->config->version();
+		$css_ver  = file_exists( $css_path ) ? $this->config->version() . '.' . (string) filemtime( $css_path ) : $this->config->version();
 
 		wp_enqueue_style( 'dashicons' );
-		wp_enqueue_style( $this->config->handle(), $base . 'onboarding.css', array(), $ver );
+		wp_enqueue_style( $this->config->handle(), $base . 'onboarding.css', array(), $css_ver );
 
 		// Inline the brand colors so a single shared stylesheet themes per plugin.
 		$colors = $this->config->colors();
@@ -187,7 +190,7 @@ final class Framework {
 		);
 		wp_add_inline_style( $this->config->handle(), $root );
 
-		wp_enqueue_script( $this->config->handle(), $base . 'onboarding.js', array(), $ver, true );
+		wp_enqueue_script( $this->config->handle(), $base . 'onboarding.js', array(), $js_ver, true );
 
 		wp_localize_script( $this->config->handle(), $this->config->js_global(), $this->script_data() );
 	}
@@ -206,8 +209,8 @@ final class Framework {
 			'action'  => $this->config->ajax_action( 'prepare' ),
 			'nonce'   => wp_create_nonce( $this->config->option( 'prepare' ) ),
 			'labels'  => array(
-				'loading'     => __( 'Please wait…', 'timeline-module-for-divi' ),
-				'redirecting' => __( 'Redirecting…', 'timeline-module-for-divi' ),
+				'loading'     => __( 'Please wait…', $td ),
+				'redirecting' => __( 'Redirecting…', $td ),
 			),
 		);
 
@@ -217,18 +220,16 @@ final class Framework {
 			$data['labels']
 		);
 
-		// Default wiring for the 'manually' (custom AJAX) addon install button.
-		// Points at the framework's built-in handler so it works out of the box;
-		// a plugin can still override 'action'/'labels' via the script-data filter
-		// below (e.g. to use its own richer handler).
+		// Activate-only wiring for already-installed companions (e.g. Pro).
+		// The actual handler is registered by the plugin config — no WP.org download.
 		$data['install'] = array(
 			'action' => $this->config->ajax_action( 'install' ),
 			'labels' => array(
-				'installing' => __( 'Installing…', 'timeline-module-for-divi' ),
-				'activating' => __( 'Activating…', 'timeline-module-for-divi' ),
-				'activated'  => __( 'Activated', 'timeline-module-for-divi' ),
-				'setupGuide' => __( 'Check Setup Guide', 'timeline-module-for-divi' ),
-				'error'      => __( 'Plugin could not be installed. Please try again.', 'timeline-module-for-divi' ),
+				'installing' => __( 'Activating…', $td ),
+				'activating' => __( 'Activating…', $td ),
+				'activated'  => __( 'Activated', $td ),
+				'setupGuide' => __( 'Check Setup Guide', $td ),
+				'error'      => __( 'Plugin could not be activated. Please try again.', $td ),
 			),
 		);
 
@@ -263,8 +264,9 @@ final class Framework {
 	 * @return void
 	 */
 	public function render_page() {
+		$td = $this->config->text_domain();
 		if ( ! current_user_can( $this->config->capability() ) ) {
-			wp_die( esc_html__( 'You do not have permission to access this page.', 'timeline-module-for-divi' ) );
+			wp_die( esc_html__( 'You do not have permission to access this page.', $td ) );
 		}
 
 		if ( $this->telemetry ) {
@@ -313,10 +315,11 @@ final class Framework {
 	 * @return void
 	 */
 	public function ajax_prepare() {
+		$td = $this->config->text_domain();
 		check_ajax_referer( $this->config->option( 'prepare' ), 'nonce' );
 
 		if ( ! current_user_can( $this->config->capability() ) ) {
-			wp_send_json_error( array( 'message' => __( 'Unauthorized.', 'timeline-module-for-divi' ) ), 403 );
+			wp_send_json_error( array( 'message' => __( 'Unauthorized.', $td ) ), 403 );
 		}
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
@@ -324,176 +327,23 @@ final class Framework {
 
 		$method = $this->find_method_by_type( $type );
 		if ( ! $method ) {
-			wp_send_json_error( array( 'message' => __( 'Invalid selection.', 'timeline-module-for-divi' ) ), 400 );
+			wp_send_json_error( array( 'message' => __( 'Invalid selection.', $td ) ), 400 );
 		}
 
-		// Method that just redirects (no demo generation).
-		if ( empty( $method['demo'] ) ) {
-			$url = ! empty( $method['redirect_url'] )
-				? esc_url_raw( $method['redirect_url'] )
-				: ( ! empty( $method['fallback_url'] ) ? esc_url_raw( $method['fallback_url'] ) : '' );
+		$url = ! empty( $method['redirect_url'] )
+			? esc_url_raw( $method['redirect_url'] )
+			: ( ! empty( $method['fallback_url'] ) ? esc_url_raw( $method['fallback_url'] ) : '' );
 
-			if ( '' === $url ) {
-				wp_send_json_error( array( 'message' => __( 'No destination configured.', 'timeline-module-for-divi' ) ), 400 );
-			}
-
-			wp_send_json_success(
-				array(
-					'redirectUrl' => $url,
-					'type'        => $type,
-				)
-			);
+		if ( '' === $url ) {
+			wp_send_json_error( array( 'message' => __( 'No destination configured.', $td ) ), 400 );
 		}
-
-		// Demo-generating method.
-		$demo_config = $this->config->demo();
-		if ( empty( $demo_config ) ) {
-			wp_send_json_error( array( 'message' => __( 'Demo generator is unavailable.', 'timeline-module-for-divi' ) ), 500 );
-		}
-		if ( ! class_exists( __NAMESPACE__ . '\\Demo_Generator' ) ) {
-   		 wp_send_json_error( array( 'message' => __( 'Demo generator is unavailable.', 'timeline-module-for-divi' ) ), 500 );
-		}
-		$generator = new Demo_Generator( $this->config, $demo_config );
-		$result    = $generator->generate();
-
-		if ( is_wp_error( $result ) ) {
-			wp_send_json_error(
-				array(
-					'message' => $result->get_error_message(),
-					'code'    => $result->get_error_code(),
-				),
-				500
-			);
-		}
-
-		$redirect = ! empty( $result['preview_url'] ) ? $result['preview_url'] : $result['redirect_url'];
 
 		wp_send_json_success(
 			array(
-				'redirectUrl' => $redirect,
-				'editUrl'     => $result['redirect_url'],
-				'pageId'      => (int) $result['page_id'],
-				'postIds'     => array_map( 'absint', (array) $result['post_ids'] ),
-				'already'     => ! empty( $result['already'] ),
+				'redirectUrl' => $url,
 				'type'        => $type,
 			)
 		);
-	}
-
-	/**
-	 * AJAX: install (or activate) a configured cross-sell addon from WordPress.org.
-	 *
-	 * Only addons declared in config with the 'manually' install method are allowed
-	 * (the slug allow-list is derived from config, never from the request). Reuses the
-	 * standard WP.org install → activate flow. Plugins that need richer behaviour
-	 * (e.g. Pro) point `data.install.action` at their own handler instead.
-	 *
-	 * @return void
-	 */
-	public function ajax_install() {
-		if ( ! current_user_can( 'install_plugins' ) ) {
-			wp_send_json_error(
-				array( 'errorMessage' => __( 'Sorry, you are not allowed to install plugins on this site.', 'timeline-module-for-divi' ) ),
-				403
-			);
-		}
-
-		check_ajax_referer( $this->config->option( 'install' ), 'wp_nonce' );
-
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
-		$slug = isset( $_POST['slug'] ) ? sanitize_key( wp_unslash( $_POST['slug'] ) ) : '';
-		if ( '' === $slug ) {
-			wp_send_json_error( array( 'errorMessage' => __( 'No plugin specified.', 'timeline-module-for-divi' ) ), 400 );
-		}
-
-		if ( ! in_array( $slug, $this->installable_slugs(), true ) ) {
-			wp_send_json_error( array( 'errorMessage' => __( 'This plugin cannot be installed from here.', 'timeline-module-for-divi' ) ), 403 );
-		}
-
-		require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
-		require_once ABSPATH . 'wp-admin/includes/plugin-install.php';
-		require_once ABSPATH . 'wp-admin/includes/plugin.php';
-
-		$api = plugins_api(
-			'plugin_information',
-			array(
-				'slug'   => $slug,
-				'fields' => array( 'sections' => false ),
-			)
-		);
-
-		if ( is_wp_error( $api ) ) {
-			wp_send_json_error( array( 'errorMessage' => $api->get_error_message() ), 500 );
-		}
-
-		$skin     = new \WP_Ajax_Upgrader_Skin();
-		$upgrader = new \Plugin_Upgrader( $skin );
-		$result   = $upgrader->install( $api->download_link );
-
-		// Already installed: activate the existing copy instead of failing.
-		if ( is_wp_error( $skin->result ) && 'folder_exists' === $skin->result->get_error_code() ) {
-			$this->activate_installed( install_plugin_install_status( $api ) );
-		}
-
-		if ( is_wp_error( $result ) ) {
-			wp_send_json_error( array( 'errorMessage' => $result->get_error_message() ), 500 );
-		}
-
-		if ( is_wp_error( $skin->result ) ) {
-			wp_send_json_error( array( 'errorMessage' => $skin->result->get_error_message() ), 500 );
-		}
-
-		if ( $skin->get_errors()->has_errors() ) {
-			wp_send_json_error( array( 'errorMessage' => $skin->get_error_messages() ), 500 );
-		}
-
-		if ( null === $result ) {
-			wp_send_json_error(
-				array( 'errorMessage' => __( 'Unable to connect to the filesystem. Please confirm your credentials.', 'timeline-module-for-divi' ) ),
-				500
-			);
-		}
-
-		$this->activate_installed( install_plugin_install_status( $api ) );
-	}
-
-	/**
-	 * Activate a freshly installed plugin and return a JSON success response.
-	 *
-	 * @param array $install_status Result of install_plugin_install_status().
-	 * @return void Sends a JSON response and exits.
-	 */
-	private function activate_installed( $install_status ) {
-		$file = isset( $install_status['file'] ) ? $install_status['file'] : '';
-
-		if ( '' !== $file && current_user_can( 'activate_plugin', $file ) && is_plugin_inactive( $file ) ) {
-			$network_wide = is_multisite();
-			$activated    = activate_plugin( $file, '', $network_wide );
-
-			if ( is_wp_error( $activated ) ) {
-				wp_send_json_error( array( 'errorMessage' => $activated->get_error_message() ), 500 );
-			}
-		}
-
-		wp_send_json_success( array( 'activated' => true ) );
-	}
-
-	/**
-	 * Slugs that the built-in installer is allowed to install: configured addons
-	 * whose install method resolves to 'manually'.
-	 *
-	 * @return string[]
-	 */
-	private function installable_slugs() {
-		$slugs = array();
-
-		foreach ( Addons::resolve( $this->config->addons(), $this->config ) as $addon ) {
-			if ( 'manually' === $addon['install_method'] ) {
-				$slugs[] = $addon['slug'];
-			}
-		}
-
-		return $slugs;
 	}
 
 	/**

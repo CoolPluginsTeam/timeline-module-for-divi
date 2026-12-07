@@ -73,7 +73,7 @@ if ( ! function_exists( 'tmdivi_use_ctl_getting_started' ) ) {
 
 // Lightweight — only registers this copy as a version candidate.
 require_once TMDIVI_DIR . 'admin/cp-onboarding/loader.php';
-cpo_onboarding_register( '1.1.4', TMDIVI_DIR . 'admin/cp-onboarding' );
+cpo_onboarding_register( '1.1.5', TMDIVI_DIR . 'admin/cp-onboarding' );
 
 require_once TMDIVI_DIR . 'admin/cpfm-feedback/class-cpfm-loader.php';
 CPFM_Loader::load();
@@ -595,6 +595,9 @@ class TMDIVI_Timeline_Module_For_Divi {
 		require_once TMDIVI_DIR . 'admin/marketing/marketing-contact-form-extender.php';   
 
         add_action( 'cpo_onboarding_loaded', function () {
+            if ( ! class_exists( 'CTL_AI_Connector' ) && file_exists( TMDIVI_DIR . 'includes/class-ctl-ai-connector.php' ) ) {
+                require_once TMDIVI_DIR . 'includes/class-ctl-ai-connector.php';
+            }
             require_once TMDIVI_DIR . '/admin/cp-onboarding/onboarding-config.php';
             } );
     

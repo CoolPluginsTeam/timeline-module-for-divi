@@ -17,6 +17,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+if ( ! class_exists( 'CTL_AI_Connector' ) && defined( 'TMDIVI_DIR' ) && file_exists( TMDIVI_DIR . 'includes/class-ctl-ai-connector.php' ) ) {
+	require_once TMDIVI_DIR . 'includes/class-ctl-ai-connector.php';
+}
+
 /**
  * Builds the onboarding Config array for Timeline Module for Divi.
  */
@@ -173,7 +177,7 @@ final class TMDIVI_Onboarding_Config {
 			),
 		);
 
-		if ( empty( $telemetry_data ) ) {
+		if ( empty( $telemetry_data ) || class_exists( 'CTL_AI_Connector' ) ) {
 			$arr_method['cta'] = array( 'label' => __( 'Create Sample Timeline', $td ) );
 		}
 
@@ -389,6 +393,51 @@ $is_onboarding = isset( $_GET['mode'] ) && 'onboarding' === $_GET['mode'];
 
 $builder   = new TMDIVI_Onboarding_Config();
 $config    = new Config( $builder->build( $telemetry_data, $is_onboarding ) );
+
+add_filter(
+	$config->prefix() . '_onboarding_events',
+	static function ( $events ) {
+		return array_values(
+			array_unique(
+				array_merge(
+					(array) $events,
+					array(
+						'ai_sample_clicked',
+						'ai_generate_clicked',
+						'ai_generate_succeeded',
+						'ai_generate_failed',
+						'ai_mode_used',
+						'ai_provider_used',
+						'ai_preset_used',
+						'ai_prompt_action',
+					)
+				)
+			)
+		);
+	}
+);
+
+add_filter(
+	$config->prefix() . '_onboarding_buckets',
+	static function ( $buckets ) {
+		$buckets = is_array( $buckets ) ? $buckets : array();
+		$buckets['ai_mode_used']     = array( 'website', 'webpage_url', 'custom' );
+		$buckets['ai_provider_used'] = array( 'google', 'openai', 'anthropic', 'auto' );
+		$buckets['ai_preset_used']   = array(
+			'from_website',
+			'company_history',
+			'project_milestones',
+			'product_roadmap',
+			'career_journey',
+			'historical_timeline',
+			'from_webpage_url',
+			'custom',
+		);
+		$buckets['ai_prompt_action'] = array( 'reset', 'clear' );
+		return $buckets;
+	}
+);
+
 $framework = new Framework( $config );
 $framework->init();
 
@@ -420,17 +469,7 @@ add_filter(
 	$config->prefix() . '_onboarding_script_data',
 	static function ( $data ) {
 		$data['action'] = 'tmdivi_onboarding_create_page';
-
-		if ( isset( $data['install']['labels'] ) ) {
-			$data['install']['labels'] = array(
-				'installing' => __( 'Installing…', 'timeline-module-for-divi' ),
-				'activating' => __( 'Activating…', 'timeline-module-for-divi' ),
-				'activated'  => __( 'Activated', 'timeline-module-for-divi' ),
-				'setupGuide' => __( 'Check Setup Guide', 'timeline-module-for-divi' ),
-				'error'      => __( 'Plugin could not be installed. Please try again.', 'timeline-module-for-divi' ),
-			);
-		}
-
+		unset( $data['install'] );
 		return $data;
 	}
 );
@@ -438,7 +477,8 @@ add_filter(
 add_filter(
 	$config->prefix() . '_onboarding_labels',
 	static function ( $labels ) {
-		$labels['loading']     = __( 'Please wait…', 'timeline-module-for-divi' );
+		$is_ai                 = class_exists( 'CTL_AI_Connector' ) && CTL_AI_Connector::is_connector_available();
+		$labels['loading']     = $is_ai ? __( 'AI Generating Timeline...', 'timeline-module-for-divi' ) : __( 'Please wait…', 'timeline-module-for-divi' );
 		$labels['redirecting'] = __( 'Redirecting…', 'timeline-module-for-divi' );
 		$labels['error']       = __( 'Something went wrong. Please try again.', 'timeline-module-for-divi' );
 		return $labels;
@@ -468,14 +508,102 @@ add_action(
 			wp_send_json_error( array( 'message' => __( 'Unauthorized.', 'timeline-module-for-divi' ) ), 403 );
 		}
 
-		$stored = (int) get_option( 'tmdivi_onboarding_demo_page_id', 0 );
-		if ( $stored && tmdivi_onboarding_page_has_timeline( $stored ) ) {
-			$page_id = $stored;
-		} else {
-			$page_id = tmdivi_onboarding_create_timeline_page();
+		delete_option( $cfg->new_user_option() );
+
+		$record_telemetry = static function ( string $event, string $bucket ) use ( $cfg ): void {
+			if ( $cfg->telemetry_enabled() && class_exists( '\CoolPlugins\Onboarding\Telemetry' ) ) {
+				( new \CoolPlugins\Onboarding\Telemetry( $cfg ) )->track( $event, $bucket );
+			}
+		};
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
+		$type = isset( $_POST['method_type'] ) ? sanitize_key( wp_unslash( $_POST['method_type'] ) ) : 'divi-based';
+
+		// Optional AI stories generation via WordPress Connectors (Google, OpenAI, Anthropic).
+		$ai_stories   = array();
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
+		$ai_mode      = isset( $_POST['ai_mode'] ) ? sanitize_key( wp_unslash( $_POST['ai_mode'] ) ) : 'website';
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
+		$ai_prompt    = isset( $_POST['ai_prompt'] ) ? sanitize_textarea_field( wp_unslash( $_POST['ai_prompt'] ) ) : '';
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
+		$ai_count     = isset( $_POST['ai_count'] ) ? absint( $_POST['ai_count'] ) : 4;
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
+		$ai_provider  = isset( $_POST['ai_provider'] ) ? sanitize_key( wp_unslash( $_POST['ai_provider'] ) ) : 'auto';
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
+		$ai_model     = isset( $_POST['ai_model'] ) ? sanitize_text_field( wp_unslash( $_POST['ai_model'] ) ) : 'auto';
+		$ai_page_urls = array();
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
+		if ( isset( $_POST['ai_page_urls'] ) && is_array( $_POST['ai_page_urls'] ) ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized per item below.
+			foreach ( wp_unslash( $_POST['ai_page_urls'] ) as $raw_u ) {
+				$u = trim( sanitize_text_field( (string) $raw_u ) );
+				if ( '' !== $u ) {
+					$u = ( 0 === strpos( $u, '/' ) ) ? $u : esc_url_raw( $u );
+					if ( '' !== $u && ! in_array( $u, $ai_page_urls, true ) ) {
+						$ai_page_urls[] = $u;
+					}
+				}
+			}
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
+		} elseif ( ! empty( $_POST['ai_page_url'] ) ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
+			$raw_single = trim( sanitize_text_field( wp_unslash( $_POST['ai_page_url'] ) ) );
+			if ( '' !== $raw_single ) {
+				$ai_page_urls[] = ( 0 === strpos( $raw_single, '/' ) ) ? $raw_single : esc_url_raw( $raw_single );
+			}
+		}
+		$ai_page_url = implode( "\n", array_slice( $ai_page_urls, 0, 5 ) );
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
+		$ai_preset   = isset( $_POST['ai_preset'] ) ? sanitize_key( wp_unslash( $_POST['ai_preset'] ) ) : 'custom';
+		$ai_preset   = str_replace( '-', '_', $ai_preset );
+		if ( $ai_count < 1 ) {
+			$ai_count = 4;
+		} elseif ( $ai_count > 25 ) {
+			$ai_count = 25;
 		}
 
-		if ( is_wp_error( $page_id ) ) {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
+		if ( ! empty( $_POST['skip_ai'] ) ) {
+			$record_telemetry( 'ai_sample_clicked', $type );
+		} elseif ( 'none' !== $ai_mode && class_exists( 'CTL_AI_Connector' ) && CTL_AI_Connector::is_connector_available() ) {
+			$ai_res      = CTL_AI_Connector::generate_stories( $ai_mode, $ai_prompt, $ai_count, $ai_provider, $ai_model, $ai_page_url );
+			$mode_bucket = ! empty( $ai_page_url ) ? 'webpage_url' : ( 'website' === $ai_mode ? 'website' : 'custom' );
+
+			$record_telemetry( 'ai_generate_clicked', $type );
+			$record_telemetry( 'ai_mode_used', $mode_bucket );
+			$record_telemetry( 'ai_provider_used', $ai_provider );
+			$record_telemetry( 'ai_preset_used', $ai_preset );
+
+			if ( is_wp_error( $ai_res ) ) {
+				$record_telemetry( 'ai_generate_failed', $type );
+				wp_send_json_error(
+					array(
+						'message' => sprintf(
+							/* translators: %s: error message */
+							__( 'AI Timeline generation failed: %s', 'timeline-module-for-divi' ),
+							$ai_res->get_error_message()
+						),
+					),
+					500
+				);
+			} elseif ( ! empty( $ai_res ) && is_array( $ai_res ) ) {
+				$ai_stories = $ai_res;
+				$record_telemetry( 'ai_generate_succeeded', $type );
+			}
+		}
+
+		if ( empty( $ai_stories ) ) {
+			$stored = (int) get_option( 'tmdivi_onboarding_demo_page_id', 0 );
+			if ( $stored && tmdivi_onboarding_page_has_timeline( $stored ) ) {
+				$page_id = $stored;
+			} else {
+				$page_id = tmdivi_onboarding_create_timeline_page();
+			}
+		} else {
+			$page_id = tmdivi_onboarding_create_timeline_page( $ai_stories );
+		}
+
+		if ( is_wp_error( $page_id ) || ! $page_id ) {
 			wp_send_json_error( array( 'message' => __( 'Could not create the page.', 'timeline-module-for-divi' ) ), 500 );
 		}
 
@@ -606,7 +734,9 @@ if ( ! function_exists( 'tmdivi_onboarding_create_timeline_page' ) ) {
 
 		update_post_meta( $page_id, '_et_pb_use_builder', 'on' );
 		update_post_meta( $page_id, '_et_pb_built_for_post_type', 'page' );
-		update_option( 'tmdivi_onboarding_demo_page_id', (int) $page_id, false );
+		if ( empty( $ai_stories ) ) {
+			update_option( 'tmdivi_onboarding_demo_page_id', (int) $page_id, false );
+		}
 
 		return (int) $page_id;
 	}
