@@ -19,7 +19,7 @@ https://www.youtube.com/watch?v=V9dEoN0PvFI
 
 Whether you want to display your company’s history, highlight important milestones, share your personal journey, or outline a project roadmap, the Timeline Module for Divi makes it simple and visually appealing.
 
-**[View Demos](https://cooltimeline.com/divi/?utm_source=tmdivi_plugin&utm_medium=readme&utm_campaign=demo&utm_content=view_demos)**  
+[View Demos](https://cooltimeline.com/divi/?utm_source=tmdivi_plugin&utm_medium=readme&utm_campaign=demo&utm_content=view_demos) | [Buy Pro](https://cooltimeline.com/plugin/timeline-module-for-divi/?utm_source=tmdivi_plugin&utm_medium=readme&utm_campaign=get_pro&utm_content=buy_pro#pricing)
 
 
 ### Key Features
@@ -38,8 +38,6 @@ Whether you want to display your company’s history, highlight important milest
 
 ### Upgrade to Pro
 Upgrading to the Pro version gives you access to even more powerful features. With Pro, you can create **[horizontal timelines](https://cooltimeline.com/divi/horizontal-layout/?utm_source=tmdivi_plugin&utm_medium=readme&utm_campaign=demo&utm_content=view_horizontal_demos)** perfect for roadmaps, step-by-step guides, and product launches. You also get access to advanced customization options and event layout styles.
-
-**[Get Pro!](https://cooltimeline.com/plugin/timeline-module-for-divi/?utm_source=tmdivi_plugin&utm_medium=readme&utm_campaign=get_pro&utm_content=get_pro_plugin)**
 
 ### Where can you use the Timeline Module for Divi
 
