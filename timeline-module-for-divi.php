@@ -594,12 +594,22 @@ class TMDIVI_Timeline_Module_For_Divi {
         // Load marketing file upload option for Divi Contact Form
 		require_once TMDIVI_DIR . 'admin/marketing/marketing-contact-form-extender.php';   
 
-        add_action( 'cpo_onboarding_loaded', function () {
-            if ( ! class_exists( 'CTL_AI_Connector' ) && file_exists( TMDIVI_DIR . 'includes/class-ctl-ai-connector.php' ) ) {
-                require_once TMDIVI_DIR . 'includes/class-ctl-ai-connector.php';
+        // Load onboarding after framework resolves and after WP AI keys wire at init:20.
+        add_action(
+            'cpo_onboarding_loaded',
+            static function () {
+                if ( ! class_exists( 'CTL_AI_Connector' ) && file_exists( TMDIVI_DIR . 'includes/class-ctl-ai-connector.php' ) ) {
+                    require_once TMDIVI_DIR . 'includes/class-ctl-ai-connector.php';
+                }
+                add_action(
+                    'init',
+                    static function () {
+                        require_once TMDIVI_DIR . '/admin/cp-onboarding/onboarding-config.php';
+                    },
+                    25
+                );
             }
-            require_once TMDIVI_DIR . '/admin/cp-onboarding/onboarding-config.php';
-            } );
+        );
     
             require_once TMDIVI_DIR . 'admin/tmdivi-timeline-header.php';
     }
