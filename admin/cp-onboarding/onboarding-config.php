@@ -107,6 +107,7 @@ final class TMDIVI_Onboarding_Config {
 			'parent_slug'     => '',
 			'edition'         => 'full',
 			'tier'            => 'free',
+			'ai_generator'    => true,
 			'new_user_option' => 'tmdivi_is_new_user',
 			'show_chooser'    => false,
 			'colors'          => array(
