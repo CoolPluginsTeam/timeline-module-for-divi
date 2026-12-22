@@ -77,10 +77,14 @@ final class TMDIVI_Onboarding_Config {
 	 * @return array
 	 */
 	public function build( $telemetry_data, $is_onboarding ) {
+		$divi_method                    = $this->method_divi( $telemetry_data, $is_onboarding );
+		$divi_method['supports_update'] = true;
+		$divi_method['last_ai']         = function_exists( 'tmdivi_onboarding_get_last_ai_state' ) ? tmdivi_onboarding_get_last_ai_state() : array();
+
 		return array_merge(
 			$this->identity(),
 			array(
-				'methods' => array( 'module' => $this->method_divi( $telemetry_data, $is_onboarding ) ),
+				'methods' => array( 'module' => $divi_method ),
 				'addons'  => $this->addons(),
 				'links'   => array( 'footer' => $this->footer_cards( $telemetry_data, $is_onboarding ) ),
 			)
@@ -529,9 +533,11 @@ add_action(
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
 		$ai_count     = isset( $_POST['ai_count'] ) ? absint( $_POST['ai_count'] ) : 4;
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
-		$ai_provider  = isset( $_POST['ai_provider'] ) ? sanitize_key( wp_unslash( $_POST['ai_provider'] ) ) : 'auto';
+		$ai_provider       = isset( $_POST['ai_provider'] ) ? sanitize_key( wp_unslash( $_POST['ai_provider'] ) ) : 'auto';
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
-		$ai_model     = isset( $_POST['ai_model'] ) ? sanitize_text_field( wp_unslash( $_POST['ai_model'] ) ) : 'auto';
+		$ai_model          = isset( $_POST['ai_model'] ) ? sanitize_text_field( wp_unslash( $_POST['ai_model'] ) ) : 'auto';
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
+		$ai_update_page_id = isset( $_POST['ai_update_page_id'] ) ? absint( $_POST['ai_update_page_id'] ) : 0;
 		$ai_page_urls = array();
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
 		if ( isset( $_POST['ai_page_urls'] ) && is_array( $_POST['ai_page_urls'] ) ) {
@@ -601,11 +607,25 @@ add_action(
 				$page_id = tmdivi_onboarding_create_timeline_page();
 			}
 		} else {
-			$page_id = tmdivi_onboarding_create_timeline_page( $ai_stories );
+			$page_id = tmdivi_onboarding_create_timeline_page( $ai_stories, $ai_update_page_id );
 		}
 
 		if ( is_wp_error( $page_id ) || ! $page_id ) {
 			wp_send_json_error( array( 'message' => __( 'Could not create the page.', 'timeline-module-for-divi' ) ), 500 );
+		}
+
+		if ( ! empty( $ai_stories ) && function_exists( 'tmdivi_onboarding_save_last_ai_state' ) ) {
+			tmdivi_onboarding_save_last_ai_state(
+				array(
+					'page_id'  => (int) $page_id,
+					'prompt'   => $ai_prompt,
+					'mode'     => $ai_mode,
+					'preset'   => $ai_preset,
+					'count'    => $ai_count,
+					'provider' => $ai_provider,
+					'model'    => $ai_model,
+				)
+			);
 		}
 
 		wp_send_json_success( array( 'redirectUrl' => tmdivi_onboarding_divi_edit_url( $page_id ) ) );
@@ -661,20 +681,73 @@ if ( ! function_exists( 'tmdivi_onboarding_page_has_legacy_guide_stories' ) ) {
 	}
 }
 
+if ( ! function_exists( 'tmdivi_onboarding_get_last_ai_state' ) ) {
+	/**
+	 * Get the last saved AI generation state for Timeline Module for Divi.
+	 *
+	 * @return array
+	 */
+	function tmdivi_onboarding_get_last_ai_state() {
+		$state = get_option( 'tmdivi_ai_last_generated', array() );
+		if ( ! is_array( $state ) || empty( $state ) ) {
+			return array();
+		}
+
+		$page_id    = isset( $state['page_id'] ) ? absint( $state['page_id'] ) : 0;
+		$page_post  = $page_id ? get_post( $page_id ) : null;
+		$page_valid = (
+			$page_post
+			&& 'page' === $page_post->post_type
+			&& 'trash' !== $page_post->post_status
+			&& current_user_can( 'edit_post', $page_id )
+		);
+
+		$state['page_id']    = $page_valid ? $page_id : 0;
+		$state['page_valid'] = $page_valid;
+		$state['page_title'] = $page_valid ? get_the_title( $page_id ) : '';
+
+		return $state;
+	}
+}
+
+if ( ! function_exists( 'tmdivi_onboarding_save_last_ai_state' ) ) {
+	/**
+	 * Persist the last AI generation prompt, settings, and target page for Timeline Module for Divi.
+	 *
+	 * @param array $data State fields to store.
+	 * @return void
+	 */
+	function tmdivi_onboarding_save_last_ai_state( array $data ) {
+		$state = array(
+			'page_id'    => isset( $data['page_id'] ) ? absint( $data['page_id'] ) : 0,
+			'prompt'     => isset( $data['prompt'] ) ? sanitize_textarea_field( (string) $data['prompt'] ) : '',
+			'mode'       => isset( $data['mode'] ) ? sanitize_key( (string) $data['mode'] ) : 'website',
+			'preset'     => isset( $data['preset'] ) ? sanitize_key( (string) $data['preset'] ) : 'custom',
+			'count'      => isset( $data['count'] ) ? max( 1, min( 25, absint( $data['count'] ) ) ) : 4,
+			'provider'   => isset( $data['provider'] ) ? sanitize_key( (string) $data['provider'] ) : 'google',
+			'model'      => isset( $data['model'] ) ? sanitize_text_field( (string) $data['model'] ) : 'auto',
+			'updated_at' => current_time( 'mysql' ),
+		);
+
+		update_option( 'tmdivi_ai_last_generated', $state, false );
+	}
+}
+
 if ( ! function_exists( 'tmdivi_onboarding_create_timeline_page' ) ) {
 	/**
-	 * Create a draft Divi page for onboarding (pre-populated with AI timeline if provided, or empty shell).
+	 * Create or update a draft Divi page for onboarding (pre-populated with AI timeline if provided, or empty shell).
 	 *
-	 * @param array $ai_stories Optional list of AI-generated stories.
+	 * @param array $ai_stories     Optional list of AI-generated stories.
+	 * @param int   $target_page_id Optional existing page ID to update in place.
 	 * @return int|\WP_Error Post ID on success.
 	 */
-	function tmdivi_onboarding_create_timeline_page( $ai_stories = array() ) {
+	function tmdivi_onboarding_create_timeline_page( $ai_stories = array(), $target_page_id = 0 ) {
 		$ver  = defined( 'ET_BUILDER_VERSION' ) ? ET_BUILDER_VERSION : '4.0.0';
 		$attr = '_builder_version="' . $ver . '"';
 
-		$column_inner = '';
+		$stories_content = '';
+		$column_inner    = '';
 		if ( ! empty( $ai_stories ) && is_array( $ai_stories ) ) {
-			$stories_content = '';
 			foreach ( $ai_stories as $s ) {
 				$date_lbl  = isset( $s['date'] ) ? sanitize_text_field( $s['date'] ) : '';
 				$extra_lbl = ! empty( $s['sub_label'] )
@@ -711,6 +784,46 @@ if ( ! function_exists( 'tmdivi_onboarding_create_timeline_page' ) ) {
 			$attr,
 			$column_inner
 		);
+
+		$target_page_id = absint( $target_page_id );
+		$target_post    = ( ! empty( $ai_stories ) && $target_page_id ) ? get_post( $target_page_id ) : null;
+		$can_update     = (
+			$target_post
+			&& 'page' === $target_post->post_type
+			&& 'trash' !== $target_post->post_status
+			&& current_user_can( 'edit_post', $target_page_id )
+		);
+
+		if ( $can_update ) {
+			$replaced_count = 0;
+			$updated_html   = preg_replace_callback(
+				'/(\[tmdivi_timeline\b[^\]]*\])(.*?)(\[\/tmdivi_timeline\])/s',
+				static function ( $m ) use ( $stories_content ) {
+					return $m[1] . $stories_content . $m[3];
+				},
+				(string) $target_post->post_content,
+				1,
+				$replaced_count
+			);
+
+			$final_content = ( $replaced_count > 0 && is_string( $updated_html ) ) ? $updated_html : $content;
+
+			$res = wp_update_post(
+				array(
+					'ID'           => $target_page_id,
+					'post_content' => $final_content,
+				),
+				true
+			);
+			if ( is_wp_error( $res ) ) {
+				return $res;
+			}
+
+			update_post_meta( $target_page_id, '_et_pb_use_builder', 'on' );
+			update_post_meta( $target_page_id, '_et_pb_built_for_post_type', 'page' );
+
+			return $target_page_id;
+		}
 
 		$page_title = ! empty( $ai_stories ) && is_array( $ai_stories )
 			? __( 'AI Timeline (Divi)', 'timeline-module-for-divi' )
