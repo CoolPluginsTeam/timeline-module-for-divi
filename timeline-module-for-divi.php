@@ -148,6 +148,7 @@ class TMDIVI_Timeline_Module_For_Divi {
 						'submit'       => __( 'Submit and Deactivate', 'timeline-module-for-divi' ),
 						'skip'         => __( 'Skip and Deactivate', 'timeline-module-for-divi' ),
 						'pick_reason'  => __( 'Please choose a reason.', 'timeline-module-for-divi' ),
+						'fill_note'    => __( 'Please fill in the details for the selected reason.', 'timeline-module-for-divi' ),
 						'deactivating' => __( 'Deactivating...', 'timeline-module-for-divi' ),
 						'close_label'  => __( 'Close', 'timeline-module-for-divi' ),
 						'byline'       => __( 'A plugin by %s', 'timeline-module-for-divi' ),
